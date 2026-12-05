@@ -3399,6 +3399,9 @@ void TextServerAdvanced::_font_set_texture_image(const RID &p_font_rid, const Ve
 		img = p_image->duplicate();
 		img->generate_mipmaps();
 	}
+	if (img == tex.image) {
+		img = img->duplicate(); // Separate render thread: never queue the live cache image.
+	}
 	tex.texture = ImageTexture::create_from_image(img);
 	tex.dirty = false;
 }
@@ -3804,6 +3807,11 @@ RID TextServerAdvanced::_font_get_glyph_texture_rid(const RID &p_font_rid, const
 				img = tex.image->duplicate();
 				img->generate_mipmaps();
 			}
+			// Separate render thread: the update is queued with the Image; later glyphs write
+			// into the cache image, so hand over a copy (never the live cache image).
+			if (img == tex.image) {
+				img = img->duplicate();
+			}
 			if (tex.texture.is_null()) {
 				tex.texture = ImageTexture::create_from_image(img);
 			} else {
@@ -3853,6 +3861,11 @@ Size2 TextServerAdvanced::_font_get_glyph_texture_size(const RID &p_font_rid, co
 			if (fd->mipmaps && !img->has_mipmaps()) {
 				img = tex.image->duplicate();
 				img->generate_mipmaps();
+			}
+			// Separate render thread: the update is queued with the Image; later glyphs write
+			// into the cache image, so hand over a copy (never the live cache image).
+			if (img == tex.image) {
+				img = img->duplicate();
 			}
 			if (tex.texture.is_null()) {
 				tex.texture = ImageTexture::create_from_image(img);
@@ -4330,6 +4343,11 @@ void TextServerAdvanced::_font_draw_glyph(const RID &p_font_rid, const RID &p_ca
 					img = tex.image->duplicate();
 					img->generate_mipmaps();
 				}
+				// Separate render thread: the update is queued with the Image; later glyphs write
+				// into the cache image, so hand over a copy (never the live cache image).
+				if (img == tex.image) {
+					img = img->duplicate();
+				}
 				if (tex.texture.is_null()) {
 					tex.texture = ImageTexture::create_from_image(img);
 				} else {
@@ -4468,6 +4486,11 @@ void TextServerAdvanced::_font_draw_glyph_outline(const RID &p_font_rid, const R
 				if (fd->mipmaps && !img->has_mipmaps()) {
 					img = tex.image->duplicate();
 					img->generate_mipmaps();
+				}
+				// Separate render thread: the update is queued with the Image; later glyphs write
+				// into the cache image, so hand over a copy (never the live cache image).
+				if (img == tex.image) {
+					img = img->duplicate();
 				}
 				if (tex.texture.is_null()) {
 					tex.texture = ImageTexture::create_from_image(img);
