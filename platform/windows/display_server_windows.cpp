@@ -30,6 +30,8 @@
 
 #include "display_server_windows.h"
 
+#include "servers/rendering/rendering_server.h"
+
 #include "drop_target_windows.h"
 #include "key_mapping_windows.h"
 #include "native_menu_windows.h"
@@ -4988,7 +4990,15 @@ void DisplayServerWindows::window_set_vsync_mode(DisplayServerEnums::VSyncMode p
 
 #if defined(GLES3_ENABLED)
 	if (gl_manager_native) {
-		gl_manager_native->set_use_vsync(p_window, p_vsync_mode != DisplayServerEnums::VSYNC_DISABLED);
+		bool use_vsync = p_vsync_mode != DisplayServerEnums::VSYNC_DISABLED;
+		RenderingServer *rs = RenderingServer::get_singleton();
+		if (rs && !rs->is_on_render_thread()) {
+			// Separate render thread: the GL context is current on that thread, so the
+			// swap interval can only change there (wglMakeCurrent fails on this one).
+			rs->call_on_render_thread(callable_mp(this, &DisplayServerWindows::_gl_set_use_vsync).bind(p_window, use_vsync));
+		} else {
+			gl_manager_native->set_use_vsync(p_window, use_vsync);
+		}
 	}
 #if defined(ANGLE_ENABLED)
 	if (gl_manager_angle) {
@@ -4997,6 +5007,14 @@ void DisplayServerWindows::window_set_vsync_mode(DisplayServerEnums::VSyncMode p
 #endif
 #endif
 }
+
+#if defined(GLES3_ENABLED)
+void DisplayServerWindows::_gl_set_use_vsync(DisplayServerEnums::WindowID p_window, bool p_use) {
+	if (gl_manager_native) {
+		gl_manager_native->set_use_vsync(p_window, p_use);
+	}
+}
+#endif
 
 DisplayServerEnums::VSyncMode DisplayServerWindows::window_get_vsync_mode(DisplayServerEnums::WindowID p_window) const {
 	_THREAD_SAFE_METHOD_

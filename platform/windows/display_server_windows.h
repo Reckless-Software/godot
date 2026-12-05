@@ -716,6 +716,9 @@ public:
 	virtual String ime_get_text() const override;
 
 	virtual void window_set_vsync_mode(DisplayServerEnums::VSyncMode p_vsync_mode, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
+#if defined(GLES3_ENABLED)
+	void _gl_set_use_vsync(DisplayServerEnums::WindowID p_window, bool p_use);
+#endif
 	virtual DisplayServerEnums::VSyncMode window_get_vsync_mode(DisplayServerEnums::WindowID p_vsync_mode) const override;
 
 	virtual bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
