@@ -114,6 +114,12 @@ void Node3D::_propagate_transform_changed(Node3D *p_origin) {
 		return;
 	}
 
+	// The root of an interpolated branch moved, perhaps with an ancestor that
+	// SceneTreeFTI does not follow: give the branch one more traversal.
+	if (data.fti_interpolated_branch && !(data.parent && data.parent->data.fti_interpolated_branch)) {
+		get_tree()->get_scene_tree_fti().node_3d_notify_branch_changed(*this);
+	}
+
 	for (uint32_t n = 0; n < data.node3d_children.size(); n++) {
 		Node3D *s = data.node3d_children[n];
 
@@ -163,6 +169,13 @@ void Node3D::_notification(int p_what) {
 			} else if (data.index_in_parent != UINT32_MAX) {
 				data.index_in_parent = UINT32_MAX;
 				ERR_PRINT("Node3D ENTER_TREE detected without EXIT_TREE, recovering.");
+			}
+
+			// Node has already resolved is_physics_interpolated() for this parent.
+			data.fti_interpolated_branch = is_physics_interpolated() || (data.parent && data.parent->data.fti_interpolated_branch);
+			if (data.fti_interpolated_branch) {
+				// Not kept up to date outside interpolated branches; false is always safe.
+				data.fti_is_identity_xform = false;
 			}
 
 			if (data.top_level && !Engine::get_singleton()->is_editor_hint()) {
@@ -392,7 +405,55 @@ void Node3D::fti_pump_xform() {
 
 void Node3D::fti_notify_node_changed(bool p_transform_changed) {
 	if (is_inside_tree()) {
+		// Outside every interpolated branch, a moved node is drawn as with
+		// interpolation off (VisualInstance3D sends it on NOTIFICATION_TRANSFORM_CHANGED).
+		// Returning before SceneTreeFTI's lock keeps such nodes free of FTI cost.
+		if (p_transform_changed && !data.fti_interpolated_branch) {
+			return;
+		}
 		get_tree()->get_scene_tree_fti().node_3d_notify_changed(*this, p_transform_changed);
+	}
+}
+
+void Node3D::_physics_interpolated_changed() {
+	Node::_physics_interpolated_changed();
+	_fti_update_interpolated_branch();
+}
+
+// Recomputes interpolated branch membership for this node and, where it changes,
+// for its Node3D descendants (Node only propagates is_physics_interpolated() as
+// far as it changes, so descendants set to OFF are not told when a parent turns ON).
+void Node3D::_fti_update_interpolated_branch() {
+	// Before Node3D's own ENTER_TREE (Node resolves interpolation first), the
+	// parent is not known yet: ENTER_TREE computes membership itself.
+	if (!data.inside_world) {
+		return;
+	}
+
+	bool in_branch = is_physics_interpolated() || (data.parent && data.parent->data.fti_interpolated_branch);
+	if (in_branch == data.fti_interpolated_branch) {
+		return;
+	}
+	data.fti_interpolated_branch = in_branch;
+
+	if (in_branch) {
+		// Not kept up to date outside interpolated branches; false is always safe.
+		data.fti_is_identity_xform = false;
+		if (!(data.parent && data.parent->data.fti_interpolated_branch)) {
+			get_tree()->get_scene_tree_fti().node_3d_notify_branch_changed(*this);
+		}
+	} else {
+		// From now on drawn at its current transform: drop the cached interpolated
+		// one and bring the servers up to date.
+		data.fti_global_xform_interp_set = false;
+		data.global_transform_interpolated = get_global_transform();
+		if (get_tree()->is_physics_interpolation_enabled()) {
+			fti_update_servers_xform();
+		}
+	}
+
+	for (uint32_t n = 0; n < data.node3d_children.size(); n++) {
+		data.node3d_children[n]->_fti_update_interpolated_branch();
 	}
 }
 

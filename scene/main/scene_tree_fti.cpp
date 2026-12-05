@@ -232,6 +232,17 @@ void SceneTreeFTI::node_3d_request_reset(Node3D *p_node) {
 	}
 }
 
+void SceneTreeFTI::node_3d_notify_branch_changed(Node3D &r_node) {
+	if (!data.enabled) {
+		return;
+	}
+	MutexLock lock(data.mutex);
+
+	if (!r_node.data.fti_frame_xform_force_update) {
+		_node_add_to_frame_list(r_node, true);
+	}
+}
+
 void SceneTreeFTI::_node_3d_notify_set_property(Node3D &r_node) {
 	if (!r_node.is_physics_interpolated()) {
 		return;
@@ -492,6 +503,21 @@ void SceneTreeFTI::_update_dirty_nodes(Node *p_node, uint32_t p_current_half_fra
 		_ALLOW_DISCARD_ s->get_global_transform();
 	}
 
+	// Outside every interpolated branch: drawn without interpolation, sent to the
+	// servers by the node itself. Only reached by the reference traversal, or from
+	// a list entry left over from before the node left its branch.
+	// Its children can only be inactive here, but may start interpolated branches.
+	if (!s->data.fti_interpolated_branch) {
+		if (data.frame_start) {
+			s->data.fti_global_xform_interp_set = false;
+		}
+		s->_clear_dirty_bits(Node3D::DIRTY_GLOBAL_INTERPOLATED_TRANSFORM);
+		for (Node *node : p_node->iterate_children()) {
+			_update_dirty_nodes(node, p_current_half_frame, p_interpolation_fraction, false, &s->data.global_transform, p_depth + 1);
+		}
+		return;
+	}
+
 	// Start the active interpolation chain from here onwards
 	// as we recurse further into the SceneTree.
 	// Once we hit an active (interpolated) node, we have to fully
@@ -685,7 +711,8 @@ void SceneTreeFTI::frame_update(Node *p_root, bool p_frame_start) {
 				// Already processed this frame?
 				Node3D *s = list[n];
 
-				if (s->data.fti_processed) {
+				// Or an entry left from before the node left its interpolated branch.
+				if (s->data.fti_processed || !s->data.fti_interpolated_branch) {
 #ifdef DEBUG_ENABLED
 					skipped++;
 #endif

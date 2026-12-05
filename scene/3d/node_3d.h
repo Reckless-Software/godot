@@ -149,6 +149,14 @@ private:
 		bool fti_is_identity_xform : 1;
 		bool fti_processed : 1;
 
+		// Whether this node or a Node3D ancestor is physics interpolated.
+		// Only these branches are driven by SceneTreeFTI; every other node is sent
+		// to the servers directly, as with interpolation off, so the FTI cost scales
+		// with the interpolated nodes rather than with every moving node.
+		// Not a bitfield member: it is read on group threads while the main thread
+		// may write it, and must not share a memory location with the bits above.
+		bool fti_interpolated_branch = false;
+
 		RID visibility_parent;
 
 		Node3D *parent = nullptr;
@@ -205,6 +213,11 @@ protected:
 	// or requires an update in terms of interpolation
 	// (e.g. changing Camera zoom even if position hasn't changed).
 	void fti_notify_node_changed(bool p_transform_changed = true);
+
+	// Interpolated branch membership (see Data::fti_interpolated_branch).
+	bool _is_fti_interpolated_branch() const { return data.fti_interpolated_branch; }
+	void _fti_update_interpolated_branch();
+	virtual void _physics_interpolated_changed() override;
 
 	// Opportunity after FTI to update the servers
 	// with global_transform_interpolated,

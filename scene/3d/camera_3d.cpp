@@ -176,6 +176,7 @@ void Camera3D::_update_camera() {
 }
 
 void Camera3D::_physics_interpolated_changed() {
+	Node3D::_physics_interpolated_changed();
 	_update_process_mode();
 }
 

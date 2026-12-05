@@ -96,8 +96,9 @@ void VisualInstance3D::_notification(int p_what) {
 
 		case NOTIFICATION_TRANSFORM_CHANGED: {
 			// ToDo : Can we turn off notify transform for physics interpolated cases?
-			if (_is_vi_visible() && !(is_inside_tree() && get_tree()->is_physics_interpolation_enabled()) && !_is_using_identity_transform()) {
-				// Physics interpolation global off, always send.
+			if (_is_vi_visible() && !(is_inside_tree() && get_tree()->is_physics_interpolation_enabled() && _is_fti_interpolated_branch()) && !_is_using_identity_transform()) {
+				// Physics interpolation global off, or this node is outside every
+				// interpolated branch (SceneTreeFTI does not send it): always send.
 				RenderingServer::get_singleton()->instance_set_transform(instance, get_global_transform());
 			}
 		} break;

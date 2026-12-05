@@ -55,6 +55,7 @@ public:
 	void node_3d_notify_changed(Node3D &r_node, bool p_transform_changed) {}
 	void node_3d_notify_delete(Node3D *p_node) {}
 	void node_3d_request_reset(Node3D *p_node) {}
+	void node_3d_notify_branch_changed(Node3D &r_node) {}
 };
 #else
 
@@ -153,6 +154,11 @@ public:
 	}
 
 	void node_3d_request_reset(Node3D *p_node);
+
+	// The interpolated branch rooted at `r_node` needs one more traversal:
+	// an ancestor outside every interpolated branch moved, or the node just
+	// joined an interpolated branch.
+	void node_3d_notify_branch_changed(Node3D &r_node);
 	void node_3d_notify_delete(Node3D *p_node);
 
 	// Calculate interpolated xforms, send to visual server.
