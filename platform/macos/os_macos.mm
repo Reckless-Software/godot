@@ -441,6 +441,15 @@ String OS_MacOS::get_data_path() const {
 	return get_config_path();
 }
 
+String OS_MacOS::get_user_data_dir(const String &p_user_dir) const {
+	// A staged launcher can select project data without moving the editor's settings.
+	const String root = get_environment("GODOT_MACOS_USER_DATA_ROOT");
+	if (root.begins_with("/")) {
+		return root.path_join(p_user_dir);
+	}
+	return OS_Unix::get_user_data_dir(p_user_dir);
+}
+
 String OS_MacOS::get_cache_path() const {
 	if (has_environment("HOME")) {
 		return get_environment("HOME").path_join("Library/Caches");
