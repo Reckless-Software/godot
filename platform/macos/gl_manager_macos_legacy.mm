@@ -162,21 +162,25 @@ Error GLManagerLegacy_MacOS::initialize() {
 	return framework_loaded ? OK : ERR_CANT_CREATE;
 }
 
-void GLManagerLegacy_MacOS::set_use_vsync(bool p_use) {
-	use_vsync = p_use;
-
-	CGLContextObj ctx = CGLGetCurrentContext();
-	if (ctx) {
-		GLint swapInterval = p_use ? 1 : 0;
-		if (CGLSetParameter(ctx, kCGLCPSwapInterval, &swapInterval) != kCGLNoError) {
-			WARN_PRINT("Could not set V-Sync mode.");
-		}
-		use_vsync = p_use;
+void GLManagerLegacy_MacOS::set_use_vsync(DisplayServerEnums::WindowID p_window_id, bool p_use) {
+	auto *window = windows.find(p_window_id);
+	if (!window) {
+		return;
 	}
+
+	// The window's context is current on the render thread in Separate mode.
+	CGLContextObj context = [window->value().context CGLContextObj];
+	const GLint interval = p_use ? 1 : 0;
+	if (CGLSetParameter(context, kCGLCPSwapInterval, &interval) != kCGLNoError) {
+		WARN_PRINT("Could not set V-Sync mode.");
+		return;
+	}
+	window->value().use_vsync = p_use;
 }
 
-bool GLManagerLegacy_MacOS::is_using_vsync() const {
-	return use_vsync;
+bool GLManagerLegacy_MacOS::is_using_vsync(DisplayServerEnums::WindowID p_window_id) const {
+	const auto *window = windows.find(p_window_id);
+	return window && window->value().use_vsync;
 }
 
 NSOpenGLContext *GLManagerLegacy_MacOS::get_context(DisplayServerEnums::WindowID p_window_id) {
@@ -195,9 +199,7 @@ GLManagerLegacy_MacOS::GLManagerLegacy_MacOS() {
 		if (library_handle) {
 			CGLEnable = (CGLEnablePtr)dlsym(library_handle, "CGLEnable");
 			CGLSetParameter = (CGLSetParameterPtr)dlsym(library_handle, "CGLSetParameter");
-			CGLGetCurrentContext = (CGLGetCurrentContextPtr)dlsym(library_handle, "CGLGetCurrentContext");
-
-			framework_loaded = CGLEnable && CGLSetParameter && CGLGetCurrentContext;
+			framework_loaded = CGLEnable && CGLSetParameter;
 		}
 	}
 }

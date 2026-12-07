@@ -2841,7 +2841,7 @@ void DisplayServerMacOS::window_set_vsync_mode(DisplayServerEnums::VSyncMode p_v
 	}
 #endif
 	if (gl_manager_legacy) {
-		gl_manager_legacy->set_use_vsync(p_vsync_mode != DisplayServerEnums::VSYNC_DISABLED);
+		gl_manager_legacy->set_use_vsync(p_window, p_vsync_mode != DisplayServerEnums::VSYNC_DISABLED);
 	}
 #endif
 #if defined(RD_ENABLED)
@@ -2860,7 +2860,7 @@ DisplayServerEnums::VSyncMode DisplayServerMacOS::window_get_vsync_mode(DisplayS
 	}
 #endif
 	if (gl_manager_legacy) {
-		return (gl_manager_legacy->is_using_vsync() ? DisplayServerEnums::VSyncMode::VSYNC_ENABLED : DisplayServerEnums::VSyncMode::VSYNC_DISABLED);
+		return (gl_manager_legacy->is_using_vsync(p_window) ? DisplayServerEnums::VSyncMode::VSYNC_ENABLED : DisplayServerEnums::VSyncMode::VSYNC_DISABLED);
 	}
 #endif
 #if defined(RD_ENABLED)
