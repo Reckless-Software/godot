@@ -3553,7 +3553,14 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 						spec_constants |= SceneShaderGLES3::DISABLE_LIGHT_DIRECTIONAL;
 						spec_constants |= SceneShaderGLES3::DISABLE_LIGHTMAP;
 					} else {
-						if (inst->omni_light_gl_cache.is_empty()) {
+#ifdef MACOS_ENABLED
+						// Keep the ordinary base program when an object gains or loses its first omni light.
+						// The existing light count uniform skips all omni lighting when it is zero.
+						const bool specialize_omni = get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
+#else
+						constexpr bool specialize_omni = true;
+#endif
+						if (specialize_omni && inst->omni_light_gl_cache.is_empty()) {
 							spec_constants |= SceneShaderGLES3::DISABLE_LIGHT_OMNI;
 						}
 
