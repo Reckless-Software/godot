@@ -961,14 +961,28 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 }
 
 void RenderingContextDriverVulkan::surface_set_size(SurfaceID p_surface, uint32_t p_width, uint32_t p_height) {
+	// The display server calls this from its own thread (WM_WINDOWPOSCHANGED on
+	// Windows) while the rendering thread may be drawing or rebuilding the swap
+	// chain. Only the request is stored here: the swap chain's size (width,
+	// height) changes on the rendering thread when it rebuilds the swap chain.
 	Surface *surface = (Surface *)(p_surface);
-	surface->width = p_width;
-	surface->height = p_height;
+	MutexLock lock(surface->resize_mutex);
+	surface->requested_width = p_width;
+	surface->requested_height = p_height;
 	surface->needs_resize = true;
+}
+
+void RenderingContextDriverVulkan::surface_take_resize_request(SurfaceID p_surface, uint32_t &r_requested_width, uint32_t &r_requested_height) {
+	Surface *surface = (Surface *)(p_surface);
+	MutexLock lock(surface->resize_mutex);
+	surface->needs_resize = false;
+	r_requested_width = surface->requested_width;
+	r_requested_height = surface->requested_height;
 }
 
 void RenderingContextDriverVulkan::surface_set_vsync_mode(SurfaceID p_surface, DisplayServerEnums::VSyncMode p_vsync_mode) {
 	Surface *surface = (Surface *)(p_surface);
+	MutexLock lock(surface->resize_mutex);
 	surface->vsync_mode = p_vsync_mode;
 	surface->needs_resize = true;
 }
@@ -980,6 +994,7 @@ DisplayServerEnums::VSyncMode RenderingContextDriverVulkan::surface_get_vsync_mo
 
 void RenderingContextDriverVulkan::surface_set_hdr_output_enabled(SurfaceID p_surface, bool p_enabled) {
 	Surface *surface = (Surface *)(p_surface);
+	MutexLock lock(surface->resize_mutex);
 	surface->hdr_output = p_enabled;
 	surface->needs_resize = true;
 }
@@ -1036,11 +1051,13 @@ uint32_t RenderingContextDriverVulkan::surface_get_height(SurfaceID p_surface) c
 
 void RenderingContextDriverVulkan::surface_set_needs_resize(SurfaceID p_surface, bool p_needs_resize) {
 	Surface *surface = (Surface *)(p_surface);
+	MutexLock lock(surface->resize_mutex);
 	surface->needs_resize = p_needs_resize;
 }
 
 bool RenderingContextDriverVulkan::surface_get_needs_resize(SurfaceID p_surface) const {
 	Surface *surface = (Surface *)(p_surface);
+	MutexLock lock(surface->resize_mutex);
 	return surface->needs_resize;
 }
 

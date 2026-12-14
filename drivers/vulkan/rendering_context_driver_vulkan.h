@@ -32,6 +32,7 @@
 
 #ifdef VULKAN_ENABLED
 
+#include "core/os/mutex.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "servers/rendering/rendering_context_driver.h"
@@ -160,10 +161,21 @@ public:
 	// Vulkan-only methods.
 	struct Surface {
 		VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
+		// The size of the current swap chain. Only the thread that renders
+		// (swap_chain_resize) writes it, and the screen draw list reads it, so
+		// render areas always match the swap chain images.
 		uint32_t width = 0;
 		uint32_t height = 0;
+		// The window's size, set by the display server from its own thread
+		// (surface_set_size). Read only where the surface leaves the extent
+		// to the application (currentExtent 0xFFFFFFFF).
+		uint32_t requested_width = 0;
+		uint32_t requested_height = 0;
 		DisplayServerEnums::VSyncMode vsync_mode = DisplayServerEnums::VSYNC_ENABLED;
 		bool needs_resize = false;
+		// Guards requested_width/height and needs_resize, which the display
+		// server's thread and the rendering thread both touch.
+		mutable BinaryMutex resize_mutex;
 
 		bool hdr_output = false;
 		// BT.2408 recommendation of 203 nits for HDR Reference White, rounded to 200
@@ -172,6 +184,11 @@ public:
 		float hdr_max_luminance = 1000.0f;
 		float hdr_linear_luminance_scale = 100.0f;
 	};
+
+	// Called by the swap chain resize on the rendering thread: clears the
+	// resize request and returns the window size requested so far, in one step,
+	// so a request that arrives while the swap chain is rebuilt is not lost.
+	void surface_take_resize_request(SurfaceID p_surface, uint32_t &r_requested_width, uint32_t &r_requested_height);
 
 	VkInstance instance_get() const;
 	VkPhysicalDevice physical_device_get(uint32_t p_device_index) const;
