@@ -706,6 +706,16 @@ void ShaderGLES3::_initialize_version(Version *p_version) {
 	if (use_cache && _load_from_cache(p_version)) {
 		return;
 	}
+#ifdef WINDOWS_ENABLED
+	// Scene shaders have four modes. Compiling the all-features default
+	// for each is expensive and most draws use different masks. Leave
+	// the maps empty: _version_bind_shader compiles and caches the exact
+	// program synchronously on first use, including any requested default.
+	if (name == "SceneShaderGLES3") {
+		p_version->variants.resize(variant_count);
+		return;
+	}
+#endif
 	p_version->variants.reserve(variant_count);
 	for (int i = 0; i < variant_count; i++) {
 		p_version->variants.push_back(AHashMap<uint64_t, Version::Specialization>());
