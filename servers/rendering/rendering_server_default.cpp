@@ -294,9 +294,10 @@ void RenderingServerDefault::finish() {
 		command_queue.push(this, &RenderingServerDefault::_thread_exit);
 		if (server_task_id != WorkerThreadPool::INVALID_TASK_ID) {
 			WorkerThreadPool::get_singleton()->wait_for_task_completion(server_task_id);
-			server_task_id = WorkerThreadPool::INVALID_TASK_ID;
 		}
-		server_thread = Thread::MAIN_ID;
+		// The display server destroys the main RenderingDevice on the main thread.
+		// Return ownership only after the render worker has finished using it.
+		_assign_mt_ids(WorkerThreadPool::INVALID_TASK_ID);
 	} else {
 		_finish();
 	}
