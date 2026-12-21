@@ -3318,8 +3318,22 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 			}
 		}
 
-		bool uses_additive_lighting = (inst->light_passes.size() + p_render_data->directional_shadow_count) > 0;
+		const int32_t positional_passes = int32_t(inst->light_passes.size());
+		bool uses_additive_lighting = (positional_passes + p_render_data->directional_shadow_count) > 0;
 		uses_additive_lighting = uses_additive_lighting && !shader->unshaded;
+#ifdef WINDOWS_ENABLED
+		// Keep the same base shader when a shadowed lamp enters or leaves a sunlit
+		// object's light list. Only reorder additive light selection: the base
+		// pass, blending, shadow bindings and number of draws remain unchanged.
+		const bool sun_first = p_pass_mode == PASS_MODE_COLOR && uses_additive_lighting &&
+				positional_passes > 0 && p_render_data->directional_shadow_count == 1 &&
+				!p_render_data->transparent_bg && !inst->lightmap_instance.is_valid() && !inst->lightmap_sh &&
+				!shader->stencil_enabled && shader->blend_mode == GLES3::SceneShaderData::BLEND_MODE_MIX &&
+				get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED &&
+				(scene_state.directional_lights[MAX_DIRECTIONAL_LIGHTS - 1].mask & inst->layer_mask);
+#else
+		constexpr bool sun_first = false;
+#endif
 
 		// TODOS
 		/*
@@ -3327,7 +3341,8 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 		 * Disable depth draw
 		 */
 
-		for (int32_t pass = 0; pass < MAX(1, int32_t(inst->light_passes.size() + p_render_data->directional_shadow_count)); pass++) {
+		for (int32_t pass = 0; pass < MAX(1, int32_t(positional_passes + p_render_data->directional_shadow_count)); pass++) {
+			const int32_t light_pass = sun_first ? (pass == 0 ? positional_passes : pass - 1) : pass;
 			if constexpr (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_SHADOW || p_pass_mode == PASS_MODE_MOTION_VECTORS) {
 				if (pass > 0) {
 					// Don't render shadow passes when doing depth, shadow, or motion vector pass.
@@ -3384,14 +3399,14 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 					// Enable blending if in opaque pass and not already enabled.
 					scene_state.enable_gl_blend(true);
 				}
-				if (pass < int32_t(inst->light_passes.size())) {
-					RID light_instance_rid = inst->light_passes[pass].light_instance_rid;
+				if (light_pass < positional_passes) {
+					RID light_instance_rid = inst->light_passes[light_pass].light_instance_rid;
 					if (!GLES3::LightStorage::get_singleton()->light_instance_has_shadow_atlas(light_instance_rid, p_render_data->shadow_atlas)) {
 						// Shadow wasn't able to get a spot on the atlas. So skip it.
 						continue;
 					}
 				} else if (pass > 0) {
-					uint32_t shadow_id = MAX_DIRECTIONAL_LIGHTS - 1 - (pass - int32_t(inst->light_passes.size()));
+					uint32_t shadow_id = MAX_DIRECTIONAL_LIGHTS - 1 - (light_pass - positional_passes);
 					if (inst->lightmap_instance.is_valid() && scene_state.directional_lights[shadow_id].bake_mode == RSE::LIGHT_BAKE_STATIC) {
 						// Skip shadows for static lights on meshes with a lightmap.
 						continue;
@@ -3619,7 +3634,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 					bool disable_lightmaps = true;
 
 					// Additive directional passes may use shadowmasks, so enable lightmaps for them.
-					if (pass >= int32_t(inst->light_passes.size()) && inst->lightmap_instance.is_valid()) {
+					if (light_pass >= positional_passes && inst->lightmap_instance.is_valid()) {
 						GLES3::LightmapInstance *li = GLES3::LightStorage::get_singleton()->get_lightmap_instance(inst->lightmap_instance);
 						GLES3::Lightmap *lm = GLES3::LightStorage::get_singleton()->get_lightmap(li->lightmap);
 
@@ -3641,9 +3656,9 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				if (uses_additive_lighting) {
 					spec_constants |= SceneShaderGLES3::USE_ADDITIVE_LIGHTING;
 
-					if (pass < int32_t(inst->light_passes.size())) {
+					if (light_pass < positional_passes) {
 						// Rendering positional lights.
-						if (inst->light_passes[pass].is_omni) {
+						if (inst->light_passes[light_pass].is_omni) {
 							spec_constants |= SceneShaderGLES3::ADDITIVE_OMNI;
 						} else {
 							spec_constants |= SceneShaderGLES3::ADDITIVE_SPOT;
@@ -3657,7 +3672,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 					} else {
 						// Render directional lights.
 
-						uint32_t shadow_id = MAX_DIRECTIONAL_LIGHTS - 1 - (pass - int32_t(inst->light_passes.size()));
+						uint32_t shadow_id = MAX_DIRECTIONAL_LIGHTS - 1 - (light_pass - positional_passes);
 						if (!(scene_state.directional_lights[shadow_id].mask & inst->layer_mask)) {
 							// Disable additive lighting when masks are not overlapping.
 							spec_constants &= ~SceneShaderGLES3::USE_ADDITIVE_LIGHTING;
@@ -3708,17 +3723,17 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				GLES3::Config *config = GLES3::Config::get_singleton();
 				// Pass light and shadow index and bind shadow texture.
 				if (uses_additive_lighting) {
-					if (pass < int32_t(inst->light_passes.size())) {
-						int32_t shadow_id = inst->light_passes[pass].shadow_id;
+					if (light_pass < positional_passes) {
+						int32_t shadow_id = inst->light_passes[light_pass].shadow_id;
 						if (shadow_id >= 0) {
-							uint32_t light_id = inst->light_passes[pass].light_id;
-							bool is_omni = inst->light_passes[pass].is_omni;
+							uint32_t light_id = inst->light_passes[light_pass].light_id;
+							bool is_omni = inst->light_passes[light_pass].is_omni;
 							SceneShaderGLES3::Uniforms uniform_name = is_omni ? SceneShaderGLES3::OMNI_LIGHT_INDEX : SceneShaderGLES3::SPOT_LIGHT_INDEX;
 							material_storage->shaders.scene_shader.version_set_uniform(uniform_name, uint32_t(light_id), shader->version, instance_variant, spec_constants);
 							material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::POSITIONAL_SHADOW_INDEX, uint32_t(shadow_id), shader->version, instance_variant, spec_constants);
 
 							glActiveTexture(GL_TEXTURE0 + config->max_texture_image_units - 3);
-							RID light_instance_rid = inst->light_passes[pass].light_instance_rid;
+							RID light_instance_rid = inst->light_passes[light_pass].light_instance_rid;
 
 							GLuint tex = GLES3::LightStorage::get_singleton()->light_instance_get_shadow_texture(light_instance_rid, p_render_data->shadow_atlas);
 							if (is_omni) {
@@ -3728,7 +3743,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 							}
 						}
 					} else {
-						uint32_t shadow_id = MAX_DIRECTIONAL_LIGHTS - 1 - (pass - int32_t(inst->light_passes.size()));
+						uint32_t shadow_id = MAX_DIRECTIONAL_LIGHTS - 1 - (light_pass - positional_passes);
 						material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::DIRECTIONAL_SHADOW_INDEX, shadow_id, shader->version, instance_variant, spec_constants);
 
 						GLuint tex = GLES3::LightStorage::get_singleton()->directional_shadow_get_texture();
