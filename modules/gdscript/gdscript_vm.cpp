@@ -36,6 +36,8 @@
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
 
+#include <atomic>
+
 #ifdef DEBUG_ENABLED
 
 static bool _profile_count_as_native(const Object *p_base_obj, const StringName &p_methodname) {
@@ -803,15 +805,21 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 
 						// Check again in case another thread already set it.
 						if (_code_ptr[ip + 5] == 0) {
-							_code_ptr[ip + 5] = actual_signature;
 							_code_ptr[ip + 6] = static_cast<int>(ret_type);
 							Variant::ValidatedOperatorEvaluator *tmp = reinterpret_cast<Variant::ValidatedOperatorEvaluator *>(&_code_ptr[ip + 7]);
 							*tmp = op_func;
+							// Publish the signature last: another thread takes the fast
+							// path below (without the lock) as soon as it sees it, so the
+							// return type and evaluator must already be visible.
+							std::atomic_thread_fence(std::memory_order_release);
+							_code_ptr[ip + 5] = actual_signature;
 						}
 					}
 					initializer_mutex.unlock();
 				} else if (likely(op_signature == actual_signature)) {
 					// If the signature matches, we can use the optimized path.
+					// Pairs with the release fence where the signature is published.
+					std::atomic_thread_fence(std::memory_order_acquire);
 					Variant::Type ret_type = static_cast<Variant::Type>(_code_ptr[ip + 6]);
 					Variant::ValidatedOperatorEvaluator op_func = *reinterpret_cast<Variant::ValidatedOperatorEvaluator *>(&_code_ptr[ip + 7]);
 
