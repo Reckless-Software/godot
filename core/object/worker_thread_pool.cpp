@@ -319,6 +319,10 @@ void WorkerThreadPool::_notify_threads(const ThreadData *p_current_thread_data, 
 			continue;
 		}
 		if (th.awaited_task) {
+			if (runlevel == RUNLEVEL_NORMAL && th.awaited_task == ThreadData::YIELDING && th.current_task->is_pump_task) {
+				// A yielding pump thread takes no tasks. See _wait_collaboratively().
+				continue;
+			}
 			if (likely(&th != p_current_thread_data)) {
 				th.cond_var.notify_one();
 			}
@@ -536,7 +540,14 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 				}
 			}
 
-			if (p_caller_pool_thread->pool->task_queue.first()) {
+			// While it yields, the thread of a pump task (such as a separate rendering thread) is the one
+			// that answers its server's synchronous calls. Were it to take an unrelated task, and were that
+			// task to wait for another thread that makes such a call (as a threaded resource load can),
+			// neither would ever finish. Leave tasks to the other threads, which look at the queue again
+			// whenever they finish one. At exit, every thread must still help to drain the queue.
+			bool is_yielding_pump = runlevel == RUNLEVEL_NORMAL && p_task == ThreadData::YIELDING && p_caller_pool_thread->current_task->is_pump_task;
+
+			if (!is_yielding_pump && p_caller_pool_thread->pool->task_queue.first()) {
 				task_to_process = task_queue.first()->self();
 				if ((p_task == ThreadData::YIELDING || p_caller_pool_thread->has_pump_task == true) && task_to_process->is_pump_task) {
 					task_to_process = nullptr;
